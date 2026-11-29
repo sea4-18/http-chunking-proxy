@@ -107,7 +107,7 @@ async def split(request: Request, x_api_key: str | None = Header(default=None)):
     try:
         async with httpx.AsyncClient(
             timeout=30,
-            follow_redirects=False,
+            follow_redirects=True,
             headers={"User-Agent": "ChunkingProxy/1.0"}
         ) as client:
             async with client.stream("GET", target_url) as response:
