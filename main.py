@@ -139,11 +139,10 @@ async def split(request: Request, x_api_key: str | None = Header(default=None)):
     cleanup()
 
     return {
-        "request_id": request_id,
-        "total_chunks": len(chunks),
-        "chunk_size": size,
-        "expires_in_seconds": TTL_SECONDS,
-        "urls": [f"/chunks/{request_id}/{i+1}" for i in range(len(chunks))]
+    "request_id": request_id,
+    "total_chunks": len(chunks),
+    "chunk_size": size,
+    "expires_in_seconds": TTL_SECONDS
     }
 
 
