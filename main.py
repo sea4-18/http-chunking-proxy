@@ -1,16 +1,16 @@
+
 import os
 import uuid
 import time
 import socket
 import ipaddress
+import json
 from urllib.parse import urlparse
 
 import httpx
-from fastapi import FastAPI, HTTPException, Header
+from fastapi import FastAPI, HTTPException, Header, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
-from fastapi import Request
-import json
 
 app = FastAPI(title="HTTP Chunking Proxy")
 
@@ -33,6 +33,9 @@ def check_api_key(key):
 
 
 def validate_url(url):
+    if not isinstance(url, str):
+        raise HTTPException(400, "URL must be a string")
+
     parsed = urlparse(url)
 
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
@@ -71,27 +74,35 @@ def home():
 
 
 @app.post("/split")
-async def split(request: Request):
+async def split(request: Request, x_api_key: str | None = Header(default=None)):
+    check_api_key(x_api_key)
+
     raw = (await request.body()).decode("utf-8").strip()
 
     try:
         data = json.loads(raw)
     except json.JSONDecodeError:
-        # Repair the body if Spyglass strips the opening characters
         if raw.startswith('url":"'):
             raw = '{"' + raw + '}'
-        data = json.loads(raw)
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError:
+            raise HTTPException(400, "Invalid JSON body")
 
     if isinstance(data, str):
-        data = json.loads(data)
+        try:
+            data = json.loads(data)
+        except json.JSONDecodeError:
+            raise HTTPException(400, "Invalid JSON body")
 
-    url = data["url"]
+    if not isinstance(data, dict) or "url" not in data:
+        raise HTTPException(400, 'Body must contain a "url" field')
 
-    # Keep the existing fetch + chunking logic below,
-    # using `url` as the target URL.
+    target_url = validate_url(data["url"])
+    size = data.get("chunk_size") or CHUNK_SIZE
 
-    url = validate_url(request.url)
-    size = request.chunk_size or CHUNK_SIZE
+    if not isinstance(size, int) or size < 1 or size > 9000:
+        raise HTTPException(400, "Invalid chunk_size")
 
     try:
         async with httpx.AsyncClient(
@@ -99,7 +110,7 @@ async def split(request: Request):
             follow_redirects=False,
             headers={"User-Agent": "ChunkingProxy/1.0"}
         ) as client:
-            async with client.stream("GET", url) as response:
+            async with client.stream("GET", target_url) as response:
                 response.raise_for_status()
 
                 content = bytearray()
@@ -124,6 +135,8 @@ async def split(request: Request):
         "chunks": chunks,
         "expires": time.time() + TTL_SECONDS
     }
+
+    cleanup()
 
     return {
         "request_id": request_id,
