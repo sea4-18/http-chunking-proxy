@@ -9,6 +9,8 @@ import httpx
 from fastapi import FastAPI, HTTPException, Header
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
+from fastapi import Request
+import json
 
 app = FastAPI(title="HTTP Chunking Proxy")
 
@@ -69,9 +71,24 @@ def home():
 
 
 @app.post("/split")
-async def split(request: SplitRequest, x_api_key: str | None = Header(default=None)):
-    check_api_key(x_api_key)
-    cleanup()
+async def split(request: Request):
+    raw = (await request.body()).decode("utf-8").strip()
+
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        # Repair the body if Spyglass strips the opening characters
+        if raw.startswith('url":"'):
+            raw = '{"' + raw + '}'
+        data = json.loads(raw)
+
+    if isinstance(data, str):
+        data = json.loads(data)
+
+    url = data["url"]
+
+    # Keep the existing fetch + chunking logic below,
+    # using `url` as the target URL.
 
     url = validate_url(request.url)
     size = request.chunk_size or CHUNK_SIZE
