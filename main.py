@@ -120,6 +120,7 @@ async def split(request: Request, x_api_key: str | None = Header(default=None)):
                         raise HTTPException(413, "Response too large")
 
         text = bytes(content).decode("utf-8", errors="replace")
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
 
     except HTTPException:
         raise
